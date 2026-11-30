@@ -200,7 +200,7 @@ pub fn Analysis::waste_ranking(
   }
   items.sort_by(fn(left, right) {
     if left.wasted_bytes != right.wasted_bytes {
-      right.wasted_bytes - left.wasted_bytes
+      @image_analysis.descending_order(right.wasted_bytes, left.wasted_bytes)
     } else {
       // 浪费字节相同时按路径稳定排序，保证报告可快照
       @layer_tree.path_order(left.to_string(), right.to_string())

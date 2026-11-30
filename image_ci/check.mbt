@@ -340,7 +340,7 @@ fn check_file_size(
   oversized.sort_by(fn(left, right) {
     if left.1 != right.1 {
       // 大文件在前：失败原因里先看最值得削的那个
-      right.1 - left.1
+      @image_analysis.descending_order(right.1, left.1)
     } else {
       @layer_tree.path_order(left.0, right.0)
     }

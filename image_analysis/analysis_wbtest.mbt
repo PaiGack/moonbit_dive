@@ -326,3 +326,13 @@ async test "overwrite plus opaque does not double charge the user" {
   assert_eq(analysis.user_bytes(), 0)
   assert_eq(analysis.overwritten_wasted, 10)
 }
+
+///|
+/// 报表算术：饱和加法/减法不能再回绕，降序比较不能因异号反转。
+async test "saturating arithmetic and descending order" {
+  assert_eq(@image_analysis.saturating_add(2147483647, 1), 2147483647)
+  assert_eq(@image_analysis.saturating_sub(-2147483648, 1), -2147483648)
+  assert_eq(@image_analysis.saturating_add(100, 23), 123)
+  assert_eq(@image_analysis.descending_order(1, -1), 1)
+  assert_eq(@image_analysis.descending_order(-1, 1), -1)
+}
