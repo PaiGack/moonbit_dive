@@ -322,3 +322,23 @@ test "whiteout of a directory does not remove same-layer recreations" {
   assert_true(tree.get("/opt/tools/a") is None)
   assert_true(tree.get("/opt/tools/b") is Some(_))
 }
+
+///|
+/// 安全/正确性回归：whiteout 重建的目录里，本层新建在旧子目录下的文件
+/// 不能被当成旧内容删掉（`ensure_parents` 不会刷新已有中间目录的层号）。
+test "whiteout keeps files created under a recreated subdirectory" {
+  let first = build_tar([
+    Dir("opt"),
+    Dir("opt/tools"),
+    Dir("opt/tools/sub"),
+    File("opt/tools/sub/old", "old"),
+  ])
+  let second = build_tar([
+    Whiteout("opt", "tools"),
+    Dir("opt/tools"),
+    File("opt/tools/sub/new", "new"),
+  ])
+  let tree = apply_all([first, second])
+  assert_true(tree.get("/opt/tools/sub/old") is None)
+  assert_true(tree.get("/opt/tools/sub/new") is Some(_))
+}

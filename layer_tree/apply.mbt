@@ -467,6 +467,13 @@ fn remove_prior_entry(tree : FileTree, path : String, layer : Int32) -> Unit {
     }
   }
   for node_path in stale {
+    // 目录本身是旧层建的，但里面可能有本层新写的文件（例如重建的
+    // `sub/new`：ensure_parents 不会刷新已有中间目录的层号）。
+    // 与 make_opaque 口径一致——子树里有本层写入就整支保留，
+    // 否则会把本层刚写进去的内容一起删掉。
+    if tree.has_descendant_from(node_path, layer) {
+      continue
+    }
     remove_subtree(tree, node_path, layer) |> ignore
   }
 }
