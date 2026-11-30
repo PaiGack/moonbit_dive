@@ -423,8 +423,9 @@ fn first_manifest_record(
 ///|
 /// OCI Image Layout 目录：`index.json` 指向 manifest，manifest 指向 config 与 layer blob。
 ///
-/// 这里只读本地目录里的相对路径，不做 digest 校验（校验在 P1 的 `oci_spec` 里单测，
-/// 门禁阶段多一次哈希没有收益）。
+/// digest 来自 layout 文件本身，是外部输入：`blob_path` 会先按 OCI 规范校验，
+/// 否则 `sha256:../../etc/passwd` 会让这里读到 layout 目录之外的文件。
+/// 这里不重算内容哈希（门禁阶段多一次哈希没有收益），只做格式校验。
 fn read_oci_layout(
   directory : String,
   index_text : String,
@@ -433,7 +434,9 @@ fn read_oci_layout(
     err => raise Malformed("\{directory}/index.json: \{err.to_string()}")
   }
   let manifest_digest = first_manifest_digest(json, directory)
-  let manifest_path = blob_path(directory, manifest_digest)
+  let manifest_path = blob_path(directory, manifest_digest) catch {
+    err => raise Malformed("\{directory}: \{err}")
+  }
   let manifest_text = read_utf8(manifest_path, "manifest")
   let document = try @oci_spec.parse_document(manifest_text) catch {
     err => raise Malformed("\{manifest_path}: \{err.to_string()}")
@@ -448,7 +451,10 @@ fn read_oci_layout(
       )
   }
   let config_digest = manifest.config.digest
-  let config_text = read_utf8(blob_path(directory, config_digest), "config")
+  let config_path = blob_path(directory, config_digest) catch {
+    err => raise Malformed("\{directory}: \{err}")
+  }
+  let config_text = read_utf8(config_path, "config")
   let config = @oci_spec.parse_image_config_lenient(config_text) catch {
     err => raise Malformed("\{config_digest}: \{err.to_string()}")
   }
@@ -457,7 +463,9 @@ fn read_oci_layout(
   let diff_ids = config.rootfs.diff_ids
   let layers = []
   for index, descriptor in manifest.layers {
-    let path = blob_path(directory, descriptor.digest)
+    let path = blob_path(directory, descriptor.digest) catch {
+      err => raise Malformed("\{directory}: \{err}")
+    }
     let size = match blob_size_readable(path) {
       Ok(size) => size
       Err(reason) => raise Io(reason)
@@ -604,15 +612,14 @@ fn first_manifest_digest(
 
 ///|
 /// blob 在 layout 目录里的路径：`<dir>/blobs/<算法>/<hex>`。
-fn blob_path(directory : String, digest : String) -> String {
-  match digest.find(":") {
-    Some(separator) => {
-      let algorithm = digest[:separator].to_owned()
-      let hex = digest[separator + 1:].to_owned()
-      "\{directory}/blobs/\{algorithm}/\{hex}"
-    }
-    None => "\{directory}/blobs/\{digest}"
+///
+/// digest 是 layout 文件（外部输入）里的字符串，先按 OCI 规范校验再拼路径；
+/// 否则 `sha256:../../etc/passwd` 会越过 `directory` 读到宿主任意文件。
+fn blob_path(directory : String, digest : String) -> String raise ImageError {
+  let parsed = @oci_spec.Digest::parse(digest) catch {
+    err => raise Malformed("invalid digest \"\{digest}\": \{err.to_string()}")
   }
+  "\{directory}/blobs/\{parsed.algorithm}/\{parsed.encoded}"
 }
 
 ///|

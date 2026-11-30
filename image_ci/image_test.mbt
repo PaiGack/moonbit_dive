@@ -102,15 +102,31 @@ async test "load oci layout from disk" {
   let config =
     #|{ "architecture": "amd64", "os": "linux", "rootfs": { "type": "layers", "diff_ids": ["sha256:d0", "sha256:d1"] } }
   let manifest =
-    #|{ "schemaVersion": 2, "mediaType": "application/vnd.oci.image.manifest.v1+json", "config": { "mediaType": "application/vnd.oci.image.config.v1+json", "digest": "sha256:cfg", "size": 10 }, "layers": [ { "mediaType": "application/vnd.oci.image.layer.v1.tar", "digest": "sha256:l0", "size": 10 }, { "mediaType": "application/vnd.oci.image.layer.v1.tar", "digest": "sha256:l1", "size": 10 } ] }
+    #|{ "schemaVersion": 2, "mediaType": "application/vnd.oci.image.manifest.v1+json", "config": { "mediaType": "application/vnd.oci.image.config.v1+json", "digest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc", "size": 10 }, "layers": [ { "mediaType": "application/vnd.oci.image.layer.v1.tar", "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000", "size": 10 }, { "mediaType": "application/vnd.oci.image.layer.v1.tar", "digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111", "size": 10 } ] }
   let index =
-    #|{ "schemaVersion": 2, "manifests": [ { "mediaType": "application/vnd.oci.image.manifest.v1+json", "digest": "sha256:man", "size": 10 } ] }
+    #|{ "schemaVersion": 2, "manifests": [ { "mediaType": "application/vnd.oci.image.manifest.v1+json", "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "size": 10 } ] }
   write_fixture(root + "/index.json", index)
   write_fixture(root + "/oci-layout", "{\"imageLayoutVersion\":\"1.0.0\"}")
-  write_fixture(root + "/blobs/sha256/man", manifest)
-  write_fixture(root + "/blobs/sha256/cfg", config)
-  write_fixture_bytes(root + "/blobs/sha256/l0", layer0)
-  write_fixture_bytes(root + "/blobs/sha256/l1", layer1)
+  write_fixture(
+    root +
+    "/blobs/sha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    manifest,
+  )
+  write_fixture(
+    root +
+    "/blobs/sha256/cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    config,
+  )
+  write_fixture_bytes(
+    root +
+    "/blobs/sha256/0000000000000000000000000000000000000000000000000000000000000000",
+    layer0,
+  )
+  write_fixture_bytes(
+    root +
+    "/blobs/sha256/1111111111111111111111111111111111111111111111111111111111111111",
+    layer1,
+  )
 
   let source = ImageSource::load(root) catch { err => fail(err.to_string()) }
   assert_eq(source.format, "oci-layout")
@@ -316,23 +332,29 @@ async test "repeated oci layout loads do not corrupt the heap" {
   write_fixture(
     root + "/index.json",
     (
-      #|{ "schemaVersion": 2, "manifests": [ { "mediaType": "application/vnd.oci.image.manifest.v1+json", "digest": "sha256:man", "size": 10 } ] }
+      #|{ "schemaVersion": 2, "manifests": [ { "mediaType": "application/vnd.oci.image.manifest.v1+json", "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "size": 10 } ] }
     ),
   )
   write_fixture(root + "/oci-layout", "{\"imageLayoutVersion\":\"1.0.0\"}")
   write_fixture(
-    root + "/blobs/sha256/man",
+    root +
+    "/blobs/sha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
     (
-      #|{ "schemaVersion": 2, "mediaType": "application/vnd.oci.image.manifest.v1+json", "config": { "mediaType": "application/vnd.oci.image.config.v1+json", "digest": "sha256:cfg", "size": 10 }, "layers": [ { "mediaType": "application/vnd.oci.image.layer.v1.tar", "digest": "sha256:l0", "size": 10 } ] }
+      #|{ "schemaVersion": 2, "mediaType": "application/vnd.oci.image.manifest.v1+json", "config": { "mediaType": "application/vnd.oci.image.config.v1+json", "digest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc", "size": 10 }, "layers": [ { "mediaType": "application/vnd.oci.image.layer.v1.tar", "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000", "size": 10 } ] }
     ),
   )
   write_fixture(
-    root + "/blobs/sha256/cfg",
+    root +
+    "/blobs/sha256/cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
     (
       #|{ "architecture": "amd64", "os": "linux", "rootfs": { "type": "layers", "diff_ids": ["sha256:d0"] } }
     ),
   )
-  write_fixture_bytes(root + "/blobs/sha256/l0", layer)
+  write_fixture_bytes(
+    root +
+    "/blobs/sha256/0000000000000000000000000000000000000000000000000000000000000000",
+    layer,
+  )
   for round in 0..<20 {
     let source = ImageSource::load(root) catch { err => fail(err.to_string()) }
     assert_eq(source.layers.length(), 1)
@@ -488,4 +510,26 @@ async test "load docker archive with ./ prefixed entries" {
   assert_eq(source.layers.length(), 2)
   assert_eq(source.layers[0].diff_id, "sha256:ccc")
   assert_eq(source.layers[1].diff_id, "sha256:ddd")
+}
+
+///|
+/// 安全回归：OCI layout 的 digest 是外部输入，不能拿去拼目录外的路径。
+async test "oci layout rejects a manifest digest that escapes the blob directory" {
+  let root = "target/image_ci_bad_digest"
+  mkdir_p(root + "/blobs/sha256")
+  write_fixture(
+    root + "/index.json",
+    (
+      #|{ "schemaVersion": 2, "manifests": [ { "mediaType": "application/vnd.oci.image.manifest.v1+json", "digest": "sha256:../../../../etc/passwd", "size": 10 } ] }
+    ),
+  )
+  write_fixture(root + "/oci-layout", "{\"imageLayoutVersion\":\"1.0.0\"}")
+  let failed = try {
+    ImageSource::load(root) |> ignore
+    false
+  } catch {
+    ImageError::Malformed(_) => true
+    _ => false
+  }
+  assert_true(failed)
 }
