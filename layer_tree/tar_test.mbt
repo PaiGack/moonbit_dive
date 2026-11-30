@@ -187,10 +187,12 @@ test "tar parser rejects an octal size that would overflow Int32" {
   builder.add_header("payload", 0, entry_type=b'0')
   let archive = builder.finish()
   // size 字段 124..136：前 11 字节填 '7'，第 12 字节留 NUL 收尾
-  let mut patched : Bytes = archive.to_owned()
-  for index in 0..<11 {
-    patched[124 + index] = b'7'
+  let buffer = @buffer.Buffer()
+  buffer.write_bytes(archive)
+  for _ in 0..<11 {
+    buffer.write_byte(b'7')
   }
+  let patched = buffer.to_bytes()
   let result = try parse_tar_entries(patched) catch {
     err => Err(err)
   } noraise {
@@ -205,8 +207,10 @@ test "tar parser rejects a bad header checksum" {
   let builder = TarBuilder::new()
   builder.add_header("payload", 0, entry_type=b'0')
   let archive = builder.finish()
-  let mut patched : Bytes = archive.to_owned()
-  patched[0] = b'X'
+  let buffer = @buffer.Buffer()
+  buffer.write_bytes(archive)
+  buffer.write_byte(b'X')
+  let patched = buffer.to_bytes()
   let result = try parse_tar_entries(patched) catch {
     err => Err(err)
   } noraise {

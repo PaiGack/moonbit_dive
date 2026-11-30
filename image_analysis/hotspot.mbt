@@ -87,10 +87,7 @@ pub fn hotspots(
   }
   result.sort_by(fn(left, right) {
     if left.cumulative_bytes != right.cumulative_bytes {
-      @image_analysis.descending_order(
-        right.cumulative_bytes,
-        left.cumulative_bytes,
-      )
+      descending_order(right.cumulative_bytes, left.cumulative_bytes)
     } else {
       @layer_tree.path_order(left.path, right.path)
     }

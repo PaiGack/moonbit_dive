@@ -1563,6 +1563,9 @@ async fn reconnect(
 /// 不用 core 的 `percent::encode`，它会把 `:` 也转义，破坏 OCI scope 语法。
 fn encode_query_value(text : String) -> String {
   let builder = StringBuilder()
+  let hex = [
+    '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'A', 'B', 'C', 'D', 'E', 'F',
+  ]
   for ch in text {
     let code = ch.to_int()
     if (code >= 'a'.to_int() && code <= 'z'.to_int()) ||
@@ -1577,7 +1580,6 @@ fn encode_query_value(text : String) -> String {
       builder.write_char(ch)
     } else if code < 0x80 {
       builder.write_string("%")
-      let hex = "0123456789ABCDEF"
       builder.write_char(hex[code / 16])
       builder.write_char(hex[code % 16])
     } else {
@@ -1585,7 +1587,6 @@ fn encode_query_value(text : String) -> String {
       let bytes = @encoding.encode(UTF8, ch.to_string())
       for byte in bytes {
         builder.write_string("%")
-        let hex = "0123456789ABCDEF"
         builder.write_char(hex[byte.to_int() / 16])
         builder.write_char(hex[byte.to_int() % 16])
       }

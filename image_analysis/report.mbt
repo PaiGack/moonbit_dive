@@ -143,7 +143,7 @@ pub fn render_text_report(report : Report) -> String {
 /// 10 字节被 100 字节覆盖时是 90 vs 10（详见 `README.mbt.md` 的对照表）。
 /// 两个数报告里都给，字段名各自写明口径。
 pub fn wasted_bytes(report : Report) -> Int32 {
-  @image_analysis.saturating_sub(
+  saturating_sub(
     report.efficiency.cumulative_bytes,
     report.efficiency.min_bytes,
   )

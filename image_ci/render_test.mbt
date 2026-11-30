@@ -115,13 +115,18 @@ async test "config error output" {
 /// 安全回归：规则 id 来自 rules.json，不能拼出伪造的 CI 注解。
 async test "annotations escape colons and commas in rule ids" {
   let ruleset = Ruleset::parse(
-    #|{"rules":[{"id":"x::error file=src/main.rs,title=fake::pwned","type":"maxImageSize","maxBytes":1}]},
+    "{\"rules\":[{\"id\":\"x::error file=src/main.rs,title=fake::pwned\",\"type\":\"maxImageSize\",\"maxBytes\":1}]}",
     source="rules.json",
   ) catch {
     err => fail(err.to_string())
   }
-  let annotations = ruleset.check(covered_report(), covered_tree(), image="nginx.tar")
-  .to_annotations()
+  let annotations = ruleset
+    .check(covered_report(), covered_tree(), image="nginx.tar")
+    .to_annotations()
   assert_false(annotations.contains("::error file=src/main.rs"))
-  assert_true(annotations.contains("title=x%3A%3Aerror file=src/main.rs%2Ctitle=fake%3A%3Apwned"))
+  assert_true(
+    annotations.contains(
+      "title=x%3A%3Aerror file=src/main.rs%2Ctitle=fake%3A%3Apwned",
+    ),
+  )
 }

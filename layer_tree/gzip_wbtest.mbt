@@ -565,6 +565,7 @@ async test "InflateWindow rejects output beyond the decompressed size limit" {
     false
   } catch {
     DecompressError::Gzip(_) => true
+    _ => false
   }
   assert_true(result)
 }
@@ -579,6 +580,7 @@ async test "gzip rejects an FEXTRA header that runs past the stream" {
     false
   } catch {
     DecompressError::Gzip(_) => true
+    _ => false
   }
   assert_true(result)
 }
@@ -587,8 +589,10 @@ async test "gzip rejects an FEXTRA header that runs past the stream" {
 /// gzip 允许拼接多个成员：两个相同成员的流必须解出两份内容。
 async test "gzip decompresses all members of a concatenated stream" {
   let one = gzip_compress(b"hello")
-  let mut joined : Bytes = one.to_owned()
-  joined = joined + one
+  let buffer = @buffer.Buffer()
+  buffer.write_bytes(one)
+  buffer.write_bytes(one)
+  let joined = buffer.to_bytes()
   let restored = gzip_decompress(joined) catch { err => fail(err.to_string()) }
   assert_eq(restored, b"hellohello")
 }

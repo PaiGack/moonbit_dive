@@ -293,6 +293,6 @@ fn path_matches_deeper(pattern : PathPattern, path : String) -> Bool {
   match trimmed.rev_find("/") {
     None => false
     Some(index) if index == 0 => false
-    Some(index) => pattern.matches(trimmed[:index])
+    Some(index) => pattern.matches(trimmed[:index].to_owned())
   }
 }

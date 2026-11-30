@@ -145,16 +145,14 @@ pub fn efficiency_of_layer_versions(
     let mut smallest = 0
     let mut seen = 0
     for _, size in bucket {
-      cumulative = @image_analysis.saturating_add(cumulative, size)
+      cumulative = saturating_add(cumulative, size)
       if seen == 0 || size < smallest {
         smallest = size
       }
       seen = seen + 1
     }
-    min_total = @image_analysis.saturating_add(min_total, smallest)
-    cumulative_total = @image_analysis.saturating_add(
-      cumulative_total, cumulative,
-    )
+    min_total = saturating_add(min_total, smallest)
+    cumulative_total = saturating_add(cumulative_total, cumulative)
     if seen >= 2 {
       paths.push({
         path,
@@ -165,16 +163,10 @@ pub fn efficiency_of_layer_versions(
     }
   }
   paths.sort_by(fn(left, right) {
-    let left_waste = @image_analysis.saturating_sub(
-      left.cumulative_bytes,
-      left.min_bytes,
-    )
-    let right_waste = @image_analysis.saturating_sub(
-      right.cumulative_bytes,
-      right.min_bytes,
-    )
+    let left_waste = saturating_sub(left.cumulative_bytes, left.min_bytes)
+    let right_waste = saturating_sub(right.cumulative_bytes, right.min_bytes)
     if left_waste != right_waste {
-      @image_analysis.descending_order(right_waste, left_waste)
+      descending_order(right_waste, left_waste)
     } else {
       @layer_tree.path_order(left.path, right.path)
     }

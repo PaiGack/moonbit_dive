@@ -142,10 +142,7 @@ fn analyze_layer(
       Some(old) => {
         usage.overwritten_paths = usage.overwritten_paths + 1
         charge(ledger, entry.path, old)
-        usage.wasted_bytes = @image_analysis.saturating_add(
-          usage.wasted_bytes,
-          old,
-        )
+        usage.wasted_bytes = saturating_add(usage.wasted_bytes, old)
       }
     }
     usage.written_bytes = usage.written_bytes + entry.size
@@ -156,10 +153,7 @@ fn analyze_layer(
       usage.deleted_paths = usage.deleted_paths + 1
       let old = old_bytes(before, doomed)
       charge_deleted(ledger, doomed, old)
-      usage.wasted_bytes = @image_analysis.saturating_add(
-        usage.wasted_bytes,
-        old,
-      )
+      usage.wasted_bytes = saturating_add(usage.wasted_bytes, old)
     }
   }
   // opaque：抹掉的旧内容单独一栏，它既不是被覆盖也不是显式 whiteout
@@ -167,10 +161,7 @@ fn analyze_layer(
     for doomed in directory_entries(before, directory) {
       let old = old_bytes(before, doomed)
       charge_deleted(ledger, doomed, old)
-      usage.erased_bytes = @image_analysis.saturating_add(
-        usage.erased_bytes,
-        old,
-      )
+      usage.erased_bytes = saturating_add(usage.erased_bytes, old)
     }
   }
   @layer_tree.apply_layer(tree, raw, layer) catch {
