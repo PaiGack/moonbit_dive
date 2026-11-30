@@ -123,17 +123,22 @@ fn check_rule(
           worst_layer = usage.layer
         }
       }
+      let location = if worst_layer < 0 {
+        "<no layers>"
+      } else {
+        "L\{worst_layer}"
+      }
       if worst <= limit {
         passed_result(rule, "\{worst} bytes", "<= \{limit} bytes per layer", [
-          "L\{worst_layer}",
+          location,
         ])
       } else {
         failed_result(
           rule,
           "\{worst} bytes",
           "<= \{limit} bytes per layer",
-          "layer L\{worst_layer} wrote \{worst} bytes, over the \{limit} bytes limit",
-          ["L\{worst_layer}"],
+          "layer \{location} wrote \{worst} bytes, over the \{limit} bytes limit",
+          [location],
         )
       }
     }
