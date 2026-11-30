@@ -11,7 +11,7 @@
 
 name = "PaiGack/dive"
 
-version = "0.2.17"
+version = "0.2.18"
 
 readme = "README.mbt.md"
 
