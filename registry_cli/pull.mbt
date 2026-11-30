@@ -1232,6 +1232,12 @@ async fn stream_with_retry(
 }
 
 ///|
+/// 单个 blob 允许跟随的重定向次数上限。CDN 偶尔会跳两三次，
+/// 但恶意 registry 用 `Location` 指回自己会让递归永不终止，
+/// 每次还新建一条连接，最终耗尽 fd 与栈。
+let max_blob_redirects : Int32 = 8
+
+///|
 /// `get_stream_following_redirects` 的本体：已经拿到头（或自己拿一次），
 /// 之后按状态码分支。
 ///
@@ -1245,6 +1251,7 @@ async fn follow_stream(
   progress? : (Int64, Int64?) -> Unit,
   on_tick? : () -> Unit noraise,
   fallback~ : String = "",
+  hops~ : Int32 = 0,
   head? : HttpStreamReply,
 ) -> StreamedBody raise RegistryError {
   let head = match head {
@@ -1275,6 +1282,12 @@ async fn follow_stream(
     )
   }
   if head.is_redirect() {
+    if hops >= max_blob_redirects {
+      client.skip_body()
+      raise Network(
+        "blob \{path} redirected more than \{max_blob_redirects} times",
+      )
+    }
     let location = head.header("location").unwrap_or("")
     if location.is_empty() {
       raise Network(
@@ -1299,6 +1312,7 @@ async fn follow_stream(
       progress?,
       on_tick?,
       fallback~,
+      hops=hops + 1,
     )
     mirror.close()
     return streamed
@@ -1815,4 +1829,10 @@ pub fn token_origin_is_insecure_for_test(
   fallback : String,
 ) -> Bool {
   origin.has_prefix("http://") || origin.needs_plaintext_retry(fallback)
+}
+
+///|
+/// 测试入口：暴露重定向上限，钉住它不是无限大。
+pub fn max_blob_redirects_for_test() -> Int32 {
+  max_blob_redirects
 }

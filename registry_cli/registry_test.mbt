@@ -1023,3 +1023,11 @@ async test "token endpoint keeps TLS without an explicit http fallback" {
     ),
   )
 }
+
+///|
+/// 安全回归：blob 重定向有上限，恶意 Location 不能让跟随无限递归。
+async test "blob redirect hop limit is bounded" {
+  let limit = @registry_cli.max_blob_redirects_for_test()
+  assert_true(limit > 0)
+  assert_true(limit <= 16)
+}
