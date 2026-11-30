@@ -132,13 +132,17 @@ pub fn required_int_field(
 ) -> Int32 raise @json.JsonDecodeError {
   match fields.get(name) {
     Some(Json::Number(value, ..)) =>
-      if value == value.floor() {
-        value.to_int()
-      } else {
+      if value != value || value < -2147483648.0 || value > 2147483647.0 {
+        // NaN 与 ±Infinity 也落在这里：Infinity 越界，NaN 与任何值都不等。
+        raise decode_error(json_loc_key(path, name), "integer is out of range")
+      } else if value != value.floor() {
         raise decode_error(
           json_loc_key(path, name),
           "expected integer, got \{value}",
         )
+      } else {
+        // 到这里值已是有限且落在 Int32 范围内，to_int 不会再饱和。
+        value.to_int()
       }
     None | Some(Null) =>
       raise decode_error(

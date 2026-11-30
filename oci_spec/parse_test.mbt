@@ -131,3 +131,19 @@ test "parse_document sniffs the kind when mediaType is absent" {
     #|{"schemaVersion": 2, "config": {"mediaType": "x", "digest": "sha256:a", "size": 1}, "layers": []}
   assert_true(@oci_spec.parse_document(manifest_text) is Manifest(_))
 }
+
+///|
+/// 安全回归：JSON 里的超大整数不能静默饱和成 Int32 极值。
+test "parse_document rejects an out-of-range schemaVersion" {
+  let text =
+    #|{"schemaVersion": 1e400, "manifests": []}
+  let error = try @oci_spec.parse_document(text) catch {
+    err => err
+  } noraise {
+    _ => abort("expected an error")
+  }
+  match error {
+    DecodeFailed(message) => assert_true(message.contains("out of range"))
+    _ => fail("expected DecodeFailed")
+  }
+}
