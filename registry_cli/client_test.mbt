@@ -88,3 +88,14 @@ async test "show of a reply keeps header lookup case-insensitive" {
   assert_eq(reply.header("content-type"), Some("application/json"))
   assert_true(reply.header("etag") is None)
 }
+
+///|
+/// 安全回归：超大 Content-Length 不能回绕成一个小正数。
+async test "content length parser rejects overflow" {
+  assert_eq(@registry_cli.parse_content_length_for_test("4096"), Some(4096))
+  assert_eq(
+    @registry_cli.parse_content_length_for_test("2147483647"),
+    Some(2147483647),
+  )
+  assert_eq(@registry_cli.parse_content_length_for_test("4294967296"), None)
+}

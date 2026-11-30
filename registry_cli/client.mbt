@@ -396,6 +396,13 @@ async fn read_chunks(
       Some(data) => data
     }
     received = received + data.length().to_int64()
+    if received > 2147483647 {
+      // 在攒下一块之前就拒绝：否则超限检查之前已经攒了几 GB 的 chunk，
+      // 随后还要 FixedArray::make 再分配一份等大的内存。
+      raise Network(
+        "response body is \{received} bytes, too large to hold in memory",
+      )
+    }
     chunks.push(data)
     match on_progress {
       Some(callback) =>
@@ -522,7 +529,17 @@ fn parse_decimal_length(text : String) -> Int32? {
     if code < '0'.to_int() || code > '9'.to_int() {
       return None
     }
-    value = value * 10 + (code - '0'.to_int())
+    let digit = code - '0'.to_int()
+    if value > (2147483647 - digit) / 10 {
+      return None
+    }
+    value = value * 10 + digit
   }
   Some(value)
+}
+
+///|
+/// 测试入口：暴露 `content-length` 解析器，钉住越界行为。
+pub fn parse_content_length_for_test(text : String) -> Int32? {
+  parse_decimal_length(text)
 }
