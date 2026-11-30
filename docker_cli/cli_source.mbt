@@ -329,6 +329,11 @@ fn guard_reference(reference : String) -> Unit raise DockerCliError {
   if reference.trim().is_empty() {
     raise InvalidReference("image reference is empty")
   }
+  // argv 数组里前导 `-` 会被 docker/podman 当成选项，
+  // 而不是镜像名；用 `--` 也救不了已被当成选项的那一个。
+  if reference.has_prefix("-") {
+    raise InvalidReference("image reference must not start with '-'")
+  }
 }
 
 ///|
