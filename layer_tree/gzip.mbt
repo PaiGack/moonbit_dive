@@ -612,8 +612,13 @@ pub async fn gzip_decompress_to(
   }
   let flags = data[3]
   let mut offset = 10
-  // FEXTRA
+  // FEXTRA：长度字段本身必须在流里，XLEN 指出的区间也要留得下 trailer。
+  // 过去直接读 data[10..12] 并前移 offset，短流会越界 abort，
+  // 超大 XLEN 还能把 offset 推到流尾之后。
   if (flags & b'\x04') != b'\x00' {
+    if offset + 2 > data.length() - 8 {
+      raise Gzip("gzip FEXTRA header runs past the end of the stream")
+    }
     let extra_length = data[offset].to_int() | (data[offset + 1].to_int() << 8)
     offset = offset + 2 + extra_length
   }
@@ -624,8 +629,20 @@ pub async fn gzip_decompress_to(
   if (flags & b'\x10') != b'\x00' {
     offset = skip_c_string(data, offset)
   }
-  // FHCRC：2 字节头校验
+  // FHCRC：低 16 位 CRC32 校验头部（从魔数到本字段之前）。
   if (flags & b'\x02') != b'\x00' {
+    if offset + 2 > data.length() - 8 {
+      raise Gzip("gzip FHCRC header runs past the end of the stream")
+    }
+    let expected = data[offset].to_int() | (data[offset + 1].to_int() << 8)
+    // HCRC 按规范计算：头部到 HCRC 字段本身为止，那两字节当 0 参与。
+    let header_with_zero_crc = FixedArray::make(offset + 2, b'\x00')
+    header_with_zero_crc.blit_from_bytesview(0, data[:offset])
+    let actual = crc32(header_with_zero_crc.unsafe_reinterpret_as_bytes()).to_int() &
+      0xFFFF
+    if expected != actual {
+      raise Gzip("gzip header CRC mismatch")
+    }
     offset = offset + 2
   }
   if offset > data.length() - 8 {

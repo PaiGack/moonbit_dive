@@ -568,3 +568,17 @@ async test "InflateWindow rejects output beyond the decompressed size limit" {
   }
   assert_true(result)
 }
+
+///|
+/// 安全回归：FEXTRA 声明的长度越过流尾时报错，而不是越界读 abort。
+async test "gzip rejects an FEXTRA header that runs past the stream" {
+  // 魔力 + 方法 + FEXTRA 标志，其余是 8 字节 trailer；XLEN 字段都放不下。
+  let data : Bytes = b"\x1f\x8b\x08\x04\x00\x00\x00\x00\x00\xff\x00\x00\x00\x00\x00\x00\x00\x00"
+  let result = try {
+    ignore(gzip_decompress(data))
+    false
+  } catch {
+    DecompressError::Gzip(_) => true
+  }
+  assert_true(result)
+}
