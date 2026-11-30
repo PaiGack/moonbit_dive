@@ -763,7 +763,13 @@ fn parse_non_negative_int(text : String) -> Int32? {
     if code < '0'.to_int() || code > '9'.to_int() {
       return None
     }
-    value = value * 10 + (code - '0'.to_int())
+    let digit = code - '0'.to_int()
+    if value > (2147483647 - digit) / 10 {
+      // Int32 乘法/加法静默回绕：不挡的话 `--timeout 4294967297`
+      // 会变成 1 秒，超大值还会绕成负数绕过后续的正数校验。
+      return None
+    }
+    value = value * 10 + digit
   }
   Some(value)
 }

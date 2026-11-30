@@ -35,6 +35,10 @@ async test "top rejects non-numeric input" {
   assert_eq(parse_non_negative_int("-1"), None)
   assert_eq(parse_non_negative_int("1e3"), None)
   assert_eq(parse_non_negative_int(""), None)
+  // Int32 回绕会静默改变用户给的值，必须当成非法输入拒绝
+  assert_eq(parse_non_negative_int("2147483647"), Some(2147483647))
+  assert_eq(parse_non_negative_int("2147483648"), None)
+  assert_eq(parse_non_negative_int("4294967297"), None)
 }
 
 ///|
