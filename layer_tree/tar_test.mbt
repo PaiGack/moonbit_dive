@@ -178,3 +178,23 @@ test "TarReader exposes the declared mode and mtime" {
   assert_eq(entries[0].mode, 0o700)
   assert_eq(entries[0].mtime, 1700000000)
 }
+
+///|
+/// 安全回归：size 字段里 11 个 `7` 在 Int32 里会回绕成 -1。
+/// 过去那会让 `TarReader` 的游标退回同一个 header，解析永远不结束。
+test "tar parser rejects an octal size that would overflow Int32" {
+  let builder = TarBuilder::new()
+  builder.add_header("payload", 0, entry_type=b'0')
+  let archive = builder.finish()
+  // size 字段 124..136：前 11 字节填 '7'，第 12 字节留 NUL 收尾
+  let mut patched : Bytes = archive.to_owned()
+  for index in 0..<11 {
+    patched[124 + index] = b'7'
+  }
+  let result = try parse_tar_entries(patched) catch {
+    err => Err(err)
+  } noraise {
+    _ => Ok(())
+  }
+  assert_true(result is Err(TarError::InvalidNumber("size", _)))
+}
