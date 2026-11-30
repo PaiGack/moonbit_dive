@@ -66,6 +66,14 @@ async test "engine parses chunk sizes" {
     err => err
   }
   assert_true(error.to_string().contains("malformed chunk size"))
+  // 溢出会回绕成负数，交给 read_exactly 会 abort；必须在解析处拒绝
+  let overflow = try {
+    @docker_cli.parse_chunk_size_for_test("80000000") |> ignore
+    fail("should reject")
+  } catch {
+    err => err
+  }
+  assert_true(overflow.to_string().contains("malformed chunk size"))
 }
 
 ///|

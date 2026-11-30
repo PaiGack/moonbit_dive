@@ -351,7 +351,11 @@ fn parse_decimal(text : StringView) -> Int32? {
     if code < '0'.to_int() || code > '9'.to_int() {
       return None
     }
-    value = value * 10 + (code - '0'.to_int())
+    let digit = code - '0'.to_int()
+    if value > (2147483647 - digit) / 10 {
+      return None
+    }
+    value = value * 10 + digit
   }
   Some(value)
 }
@@ -376,6 +380,9 @@ fn parse_hex(text : StringView) -> Int32? {
     } else if code >= 'A'.to_int() && code <= 'F'.to_int() {
       code - 'A'.to_int() + 10
     } else {
+      return None
+    }
+    if value > (2147483647 - digit) / 16 {
       return None
     }
     value = value * 16 + digit
