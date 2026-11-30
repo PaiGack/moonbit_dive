@@ -223,6 +223,16 @@ pub async fn inflate_to(
   data : BytesView,
   sink : &@io.Writer,
 ) -> Unit raise DecompressError {
+  inflate_member(data, sink) |> ignore
+}
+
+///|
+/// 解一个 DEFLATE 流，返回它在 `data` 里消耗掉的字节数（含尾部半字节）。
+/// gzip 多成员流要靠这个值找到下一个成员的头。
+async fn inflate_member(
+  data : BytesView,
+  sink : &@io.Writer,
+) -> Int32 raise DecompressError {
   let reader = BitReader::new(data)
   let window = InflateWindow::new(sink)
   while true {
@@ -250,6 +260,9 @@ pub async fn inflate_to(
   window.flush() catch {
     err => raise Gzip(err.to_string())
   }
+  // 对齐到下一字节：DEFLATE 允许最后一个字节没用完
+  reader.align_byte()
+  reader.byte
 }
 
 ///|
@@ -601,66 +614,81 @@ pub async fn gzip_decompress_to(
   if data.length() < 18 {
     raise Gzip("stream is too short to be a gzip member")
   }
-  if data[0] != b'\x1f' || data[1] != b'\x8b' {
-    raise Gzip("missing gzip magic bytes")
-  }
-  let compression_method = data[2]
-  if compression_method != b'\x08' {
-    raise Gzip(
-      "unsupported gzip compression method \{compression_method.to_int()}",
-    )
-  }
-  let flags = data[3]
-  let mut offset = 10
-  // FEXTRA：长度字段本身必须在流里，XLEN 指出的区间也要留得下 trailer。
-  // 过去直接读 data[10..12] 并前移 offset，短流会越界 abort，
-  // 超大 XLEN 还能把 offset 推到流尾之后。
-  if (flags & b'\x04') != b'\x00' {
-    if offset + 2 > data.length() - 8 {
-      raise Gzip("gzip FEXTRA header runs past the end of the stream")
+  let mut member_start = 0
+  while true {
+    let rest = data[member_start:]
+    if rest.length() < 18 {
+      raise Gzip("stream is too short to be a gzip member")
     }
-    let extra_length = data[offset].to_int() | (data[offset + 1].to_int() << 8)
-    offset = offset + 2 + extra_length
-  }
-  // FNAME / FCOMMENT 都是 NUL 结尾的字符串
-  if (flags & b'\x08') != b'\x00' {
-    offset = skip_c_string(data, offset)
-  }
-  if (flags & b'\x10') != b'\x00' {
-    offset = skip_c_string(data, offset)
-  }
-  // FHCRC：低 16 位 CRC32 校验头部（从魔数到本字段之前）。
-  if (flags & b'\x02') != b'\x00' {
-    if offset + 2 > data.length() - 8 {
-      raise Gzip("gzip FHCRC header runs past the end of the stream")
+    if rest[0] != b'\x1f' || rest[1] != b'\x8b' {
+      raise Gzip("missing gzip magic bytes")
     }
-    let expected = data[offset].to_int() | (data[offset + 1].to_int() << 8)
-    // HCRC 按规范计算：头部到 HCRC 字段本身为止，那两字节当 0 参与。
-    let header_with_zero_crc = FixedArray::make(offset + 2, b'\x00')
-    header_with_zero_crc.blit_from_bytesview(0, data[:offset])
-    let actual = crc32(header_with_zero_crc.unsafe_reinterpret_as_bytes()).to_int() &
-      0xFFFF
-    if expected != actual {
-      raise Gzip("gzip header CRC mismatch")
+    let compression_method = rest[2]
+    if compression_method != b'\x08' {
+      raise Gzip(
+        "unsupported gzip compression method \{compression_method.to_int()}",
+      )
     }
-    offset = offset + 2
-  }
-  if offset > data.length() - 8 {
-    raise Gzip("gzip header runs past the end of the stream")
-  }
-  let deflated = data[offset:data.length() - 8]
-  // 边解边过一遍 CRC：输出不落盘，校验也就不必再扫第二遍
-  let tee = Crc32Tee::new(sink)
-  inflate_to(deflated, tee)
-  tee.finish()
-  let trailer = data.length() - 8
-  let expected_crc = read_le_uint32(data, trailer)
-  let expected_size = read_le_uint32(data, trailer + 4)
-  if (tee.total & 0xFFFFFFFFL).to_int().reinterpret_as_uint() != expected_size {
-    raise Gzip("uncompressed size mismatch")
-  }
-  if tee.checksum() != expected_crc {
-    raise Gzip("CRC32 mismatch")
+    let flags = rest[3]
+    let mut offset = 10
+    // FEXTRA：长度字段本身必须在流里，XLEN 指出的区间也要留得下 trailer。
+    if (flags & b'\x04') != b'\x00' {
+      if offset + 2 > rest.length() - 8 {
+        raise Gzip("gzip FEXTRA header runs past the end of the stream")
+      }
+      let extra_length = rest[offset].to_int() |
+        (rest[offset + 1].to_int() << 8)
+      offset = offset + 2 + extra_length
+    }
+    // FNAME / FCOMMENT 都是 NUL 结尾的字符串
+    if (flags & b'\x08') != b'\x00' {
+      offset = skip_c_string(rest, offset)
+    }
+    if (flags & b'\x10') != b'\x00' {
+      offset = skip_c_string(rest, offset)
+    }
+    // FHCRC：低 16 位 CRC32 校验头部（HCRC 字段按 0 参与）。
+    if (flags & b'\x02') != b'\x00' {
+      if offset + 2 > rest.length() - 8 {
+        raise Gzip("gzip FHCRC header runs past the end of the stream")
+      }
+      let expected = rest[offset].to_int() | (rest[offset + 1].to_int() << 8)
+      let header_with_zero_crc = FixedArray::make(offset + 2, b'\x00')
+      header_with_zero_crc.blit_from_bytesview(0, rest[:offset])
+      let actual = crc32(header_with_zero_crc.unsafe_reinterpret_as_bytes()).to_int() &
+        0xFFFF
+      if expected != actual {
+        raise Gzip("gzip header CRC mismatch")
+      }
+      offset = offset + 2
+    }
+    if offset > rest.length() - 8 {
+      raise Gzip("gzip header runs past the end of the stream")
+    }
+    // DEFLATE 是自终止的：把余下整段交给它，它会在 BFINAL 处停下，
+    // 并返回消耗掉的字节数。trailer 就从那个位置往后取 8 字节。
+    let tee = Crc32Tee::new(sink)
+    let consumed = inflate_member(rest[offset:], tee)
+    tee.finish()
+    let trailer = offset + consumed
+    if trailer + 8 > rest.length() {
+      raise Gzip("gzip member trailer is truncated")
+    }
+    let expected_crc = read_le_uint32(rest, trailer)
+    let expected_size = read_le_uint32(rest, trailer + 4)
+    if (tee.total & 0xFFFFFFFFL).to_int().reinterpret_as_uint() != expected_size {
+      raise Gzip("uncompressed size mismatch")
+    }
+    if tee.checksum() != expected_crc {
+      raise Gzip("CRC32 mismatch")
+    }
+    member_start = member_start + trailer + 8
+    if member_start == data.length() {
+      break
+    }
+    if member_start > data.length() {
+      raise Gzip("gzip member overruns the stream")
+    }
   }
 }
 
