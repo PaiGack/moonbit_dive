@@ -259,6 +259,27 @@ fn parse_header_bytes(
   if is_zero_block(block, 0) {
     raise NotFound
   }
+  // ustar header checksum：把 148..156 当空格，逐字节无符号求和。
+  // 不校验的话，被篡改的字段会被当成合法 entry。
+  let mut stored = 0
+  for index in 148..<156 {
+    let byte = block[index]
+    if byte == b'\x00' || byte == b' ' {
+      stored = stored + 32
+    } else if byte >= b'0' && byte <= b'7' {
+      stored = stored + (byte - b'0').to_int()
+    } else {
+      raise BadHeader("invalid checksum field")
+    }
+  }
+  let mut computed = 0
+  for index in 0..<512 {
+    computed = computed +
+      (if index >= 148 && index < 156 { 32 } else { block[index].to_int() })
+  }
+  if stored != computed {
+    raise BadHeader("header checksum mismatch")
+  }
   let name = header_string(block, 0, tar_name_field_size)
   let prefix = header_string(block, 345, tar_prefix_field_size)
   let mode = parse_octal(block, 100, 8, "mode")

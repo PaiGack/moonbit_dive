@@ -198,3 +198,19 @@ test "tar parser rejects an octal size that would overflow Int32" {
   }
   assert_true(result is Err(TarError::InvalidNumber("size", _)))
 }
+
+///|
+/// 安全回归：篡改 header 而不重算 checksum 必须被拒绝。
+test "tar parser rejects a bad header checksum" {
+  let builder = TarBuilder::new()
+  builder.add_header("payload", 0, entry_type=b'0')
+  let archive = builder.finish()
+  let mut patched : Bytes = archive.to_owned()
+  patched[0] = b'X'
+  let result = try parse_tar_entries(patched) catch {
+    err => Err(err)
+  } noraise {
+    _ => Ok(())
+  }
+  assert_true(result is Err(TarError::BadHeader(_)))
+}
