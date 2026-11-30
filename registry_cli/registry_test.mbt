@@ -1002,3 +1002,24 @@ async fn discard_paths(paths : Array[String]) -> Unit noraise {
     }
   }
 }
+
+///|
+/// 安全回归：没有明确知道能走通的明文 origin 时，https realm 不能降级。
+async test "token endpoint keeps TLS without an explicit http fallback" {
+  assert_false(
+    @registry_cli.token_origin_is_insecure_for_test(
+      "https://auth.docker.io/token", "",
+    ),
+  )
+  assert_false(
+    @registry_cli.token_origin_is_insecure_for_test(
+      "https://auth.docker.io/token", "https://registry-1.docker.io",
+    ),
+  )
+  // 用户明确给了 insecure registry 时，明文才是允许的兜底
+  assert_true(
+    @registry_cli.token_origin_is_insecure_for_test(
+      "https://auth.example.com/token", "http://localhost:5000",
+    ),
+  )
+}

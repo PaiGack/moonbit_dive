@@ -1662,15 +1662,10 @@ async fn connect_for_token(
   origin : String,
   fallback : String,
 ) -> RegistryClient raise RegistryError {
-  connect_origin(
-    origin,
-    fallback=if fallback.is_empty() {
-      map_https_to_http(origin)
-    } else {
-      fallback
-    },
-    label="the token endpoint",
-  )
+  // 没有「已知能走通的明文 origin」时不自动降级：挑战里的 https realm
+  // 必须走 TLS。只有调用方明确知道注册中心是明文（insecure / 测试里的
+  // 假 registry）才可能把 http fallback 传进来。
+  connect_origin(origin, fallback~, label="the token endpoint")
 }
 
 ///|
@@ -1682,16 +1677,6 @@ fn private_failure(err : RegistryError) -> Bool {
   match err {
     Network(_) | Io(_) => true
     _ => false
-  }
-}
-
-///|
-/// `https://host/...` → `http://host/...`：只换协议，别的一字不动。
-fn map_https_to_http(url : String) -> String {
-  if url.has_prefix("https://") {
-    "http://\{url[8:]}"
-  } else {
-    url
   }
 }
 
@@ -1821,4 +1806,13 @@ pub async fn make_staging_dir(
 /// 这里要落在用户给的父目录里，得自己起名。
 fn unique_suffix() -> String {
   @async.now().to_string()
+}
+
+///|
+/// 测试入口：给定 realm 与调用方提供的 fallback，换票端点实际用哪条协议。
+pub fn token_origin_is_insecure_for_test(
+  origin : String,
+  fallback : String,
+) -> Bool {
+  origin.has_prefix("http://") || origin.needs_plaintext_retry(fallback)
 }
