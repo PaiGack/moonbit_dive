@@ -1367,10 +1367,16 @@ async fn get_following_redirects(
   on_progress? : (Int64, Int64?) -> Unit,
   on_tick? : () -> Unit noraise,
   fallback~ : String = "",
+  hops~ : Int32 = 0,
 ) -> HttpReply raise RegistryError {
   let reply = follow_authorized(client, path, reference, fallback~)
   if !reply.is_redirect() {
     return reply
+  }
+  if hops >= max_blob_redirects {
+    raise Network(
+      "blob \{path} redirected more than \{max_blob_redirects} times",
+    )
   }
   let message = reply.header("location").unwrap_or("")
   if message.is_empty() {
@@ -1380,11 +1386,18 @@ async fn get_following_redirects(
   }
   let (origin, target) = resolve_location(client.base, message)
   let mirror = connect_origin(origin, fallback~)
-  // 重定向的目标可能是一个几百 MB 的层：进度要在这条连接上边读边报，
-  // 所以回调是交给 `mirror.get` 的，而不是回来以后再补
+  // CDN 可能再跳一次（S3/CloudFront）：在同一条新连接上递归跟完。
   let followed = {
     errdefer mirror.close()
-    mirror.get(target, on_progress?, on_tick?)
+    get_following_redirects(
+      mirror,
+      target,
+      reference,
+      on_progress?,
+      on_tick?,
+      fallback~,
+      hops=hops + 1,
+    )
   }
   mirror.close()
   followed
