@@ -147,6 +147,10 @@ fn entry_type_of(byte : Byte) -> TarEntryType {
 ///
 /// 兼容记录头前导空格、以及 GNU/POSIX base-256 编码（最高位为 1）：
 /// 后者用于超过八进制字段上限的大文件，把它按补码还原成非负整数。
+///
+/// 累加前检查上界：`Int32` 乘法/加法静默回绕（实测 11 个 `7` 得到 -1），
+/// 负 size 会让 `TarReader` 的游标回退到同一个 header，解析死循环。
+/// 字段里再多的八进制位也表示不了 `Int32::max_value`，直接拒绝。
 fn parse_octal(
   stream : BytesView,
   offset : Int32,
@@ -170,7 +174,11 @@ fn parse_octal(
         @encoding.decoder(UTF8).decode_lossy(stream[offset:offset + length]),
       )
     }
-    value = value * 8 + (byte - b'0').to_int()
+    let digit = (byte - b'0').to_int()
+    if value > (2147483647 - digit) / 8 {
+      raise InvalidNumber(field, "octal value overflows Int32")
+    }
+    value = value * 8 + digit
     index = index + 1
   }
   value
@@ -194,11 +202,11 @@ fn parse_base256(
     } else {
       byte.to_int()
     }
+    if value > (2147483647 - digit) / 256 {
+      raise InvalidNumber(field, "base-256 value overflows")
+    }
     value = value * 256 + digit
     index = index + 1
-  }
-  if value < 0 {
-    raise InvalidNumber(field, "base-256 value overflows")
   }
   value
 }

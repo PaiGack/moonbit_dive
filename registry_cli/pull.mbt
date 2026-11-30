@@ -853,6 +853,7 @@ async fn fetch_blob(
   landed~ : Ref[Bool] = { val: false, },
 ) -> PulledBlob raise RegistryError {
   let digest = descriptor.digest
+  let _ = validate_blob_digest(digest)
   let path = "/v2/\{reference.repository}/blobs/\{digest}"
   let total = descriptor.size.to_int64()
   match kind {
@@ -1055,21 +1056,31 @@ async fn remove_quietly(path : String) -> Unit noraise {
 ///|
 /// staging 目录里一个 blob 的文件名。用 digest 的 hex 当名字：不同层不会撞，
 /// 出事时一眼能看出这半个文件是谁的。
-fn staged_blob_path(directory : String, digest : String) -> String {
+fn staged_blob_path(
+  directory : String,
+  digest : String,
+) -> String raise RegistryError {
   "\{directory}/\{staged_blob_name(digest)}"
+}
+
+///|
+/// manifest 里的 digest 是外部输入，必须先按 OCI 规范校验再拿去拼路径/URL。
+/// 否则 `sha256:../../foo` 会让 blob 写到 staging 目录之外。
+fn validate_blob_digest(
+  digest : String,
+) -> @oci_spec.Digest raise RegistryError {
+  @oci_spec.Digest::parse(digest) catch {
+    err => raise Unsupported("invalid digest in descriptor: \{err}")
+  }
 }
 
 ///|
 /// 同一个 blob 的文件名（不含目录）：`层` / `配置` —— 就是「它是什么」，
 /// 而不是「它叫什么」。下游拿到的是别人的临时目录，文件名若与内容无关，
 /// 那就只剩「从目录里随便捡一个 blob」（issue #138）这一条脏路可走。
-fn staged_blob_name(digest : String) -> String {
-  let colon = digest.find(":")
-  let hex = match colon {
-    Some(index) => digest[index + 1:].to_owned()
-    None => digest
-  }
-  "\{hex}.blob"
+fn staged_blob_name(digest : String) -> String raise RegistryError {
+  let parsed = validate_blob_digest(digest)
+  "\{parsed.encoded}.blob"
 }
 
 ///|
