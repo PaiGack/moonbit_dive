@@ -16,7 +16,7 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
-GITHUB_REPO="PaiGack/moonbit_heic"
+GITHUB_REPO="PaiGack/moonbit_dive"
 GITHUB_URL="https://github.com/${GITHUB_REPO}.git"
 
 usage() {
