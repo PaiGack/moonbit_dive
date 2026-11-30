@@ -342,3 +342,15 @@ test "whiteout keeps files created under a recreated subdirectory" {
   assert_true(tree.get("/opt/tools/sub/old") is None)
   assert_true(tree.get("/opt/tools/sub/new") is Some(_))
 }
+
+///|
+/// 硬链接目标逃逸出根时不能原样保留 `..`。
+test "hardlink target that escapes the root is not kept verbatim" {
+  let archive = build_tar([Hardlink("link", "/../../etc/passwd")])
+  let tree = apply_all([archive])
+  let node = tree.get("/link").unwrap()
+  match node.info.kind {
+    NodeKind::Hardlink(target) => assert_false(target.contains(".."))
+    _ => fail("expected a hardlink")
+  }
+}

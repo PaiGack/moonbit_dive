@@ -198,7 +198,9 @@ fn resolve_hardlink_target(path : String, linkname : String) -> String {
   }
   if linkname.has_prefix("/") {
     normalize_path(linkname) catch {
-      _ => linkname
+      // 逃逸出根的绝对目标不能原样留在树里（会带着 `..` 的路径），
+      // 丢掉它，退回「链接指向自身」的保守表示。
+      _ => path
     }
   } else {
     join_path(parent_path(path), linkname)
