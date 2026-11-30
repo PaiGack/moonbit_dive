@@ -1546,6 +1546,42 @@ async fn reconnect(
 }
 
 ///|
+/// 查询参数值转义：保留 unreserved 字符与 `:` `/`，其余字节做百分号编码。
+/// 不用 core 的 `percent::encode`，它会把 `:` 也转义，破坏 OCI scope 语法。
+fn encode_query_value(text : String) -> String {
+  let builder = StringBuilder()
+  for ch in text {
+    let code = ch.to_int()
+    if (code >= 'a'.to_int() && code <= 'z'.to_int()) ||
+      (code >= 'A'.to_int() && code <= 'Z'.to_int()) ||
+      (code >= '0'.to_int() && code <= '9'.to_int()) ||
+      code == '-'.to_int() ||
+      code == '_'.to_int() ||
+      code == '.'.to_int() ||
+      code == '~'.to_int() ||
+      code == ':'.to_int() ||
+      code == '/'.to_int() {
+      builder.write_char(ch)
+    } else if code < 0x80 {
+      builder.write_string("%")
+      let hex = "0123456789ABCDEF"
+      builder.write_char(hex[code / 16])
+      builder.write_char(hex[code % 16])
+    } else {
+      // 非 ASCII：按 UTF-8 字节编码。这里用 strconv 的 UTF-8 编码入口。
+      let bytes = @encoding.encode(UTF8, ch.to_string())
+      for byte in bytes {
+        builder.write_string("%")
+        let hex = "0123456789ABCDEF"
+        builder.write_char(hex[byte.to_int() / 16])
+        builder.write_char(hex[byte.to_int() % 16])
+      }
+    }
+  }
+  builder.to_string()
+}
+
+///|
 /// 拿挑战去换 token。
 ///
 /// `realm` 是完整 URL，可能是另一个域名（Docker Hub 就是 auth.docker.io），
@@ -1566,10 +1602,13 @@ async fn fetch_token(
   } else {
     challenge.scope
   }
+  // service / scope 来自 registry 的 WWW-Authenticate，是外部输入。
+  // `&` / `#` 等字符原样拼进查询串会注入或截断参数；按 RFC 3986 转义，
+  // 但保留 `:` `/`（OCI scope 如 `repository:a/b:pull` 需要它们）。
   let query = if challenge.service.is_empty() {
-    "\{path}?scope=\{scope}"
+    "\{path}?scope=\{encode_query_value(scope)}"
   } else {
-    "\{path}?service=\{challenge.service}&scope=\{scope}"
+    "\{path}?service=\{encode_query_value(challenge.service)}&scope=\{encode_query_value(scope)}"
   }
   // origin 现在带协议（重定向需要），`connect` 只吃 host
   // 挑战里的 `https://` 只是默认写法：连不上就按已知能走的明文再试一次
@@ -1835,4 +1874,10 @@ pub fn token_origin_is_insecure_for_test(
 /// 测试入口：暴露重定向上限，钉住它不是无限大。
 pub fn max_blob_redirects_for_test() -> Int32 {
   max_blob_redirects
+}
+
+///|
+/// 测试入口：暴露查询参数转义，钉住 `&`/`#` 与 OCI scope 的行为。
+pub fn encode_query_value_for_test(text : String) -> String {
+  encode_query_value(text)
 }

@@ -1031,3 +1031,17 @@ async test "blob redirect hop limit is bounded" {
   assert_true(limit > 0)
   assert_true(limit <= 16)
 }
+
+///|
+/// 安全回归：换票查询参数不能注入新的参数或片段。
+async test "token query values are percent encoded" {
+  assert_eq(
+    @registry_cli.encode_query_value_for_test("repository:a/b:pull"),
+    "repository:a/b:pull",
+  )
+  assert_eq(
+    @registry_cli.encode_query_value_for_test("repository:x:pull&service=evil"),
+    "repository:x:pull%26service%3Devil",
+  )
+  assert_eq(@registry_cli.encode_query_value_for_test("x#y"), "x%23y")
+}
