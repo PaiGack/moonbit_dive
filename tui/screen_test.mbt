@@ -115,3 +115,12 @@ async test "screen drops a cluster that does not fit" {
   screen.write_text(2, 0, "👨‍🚀")
   assert_eq(screen.row_string(0), "   ")
 }
+
+///|
+/// 安全回归：镜像里的文件名可能含 ESC/BEL，终端注入不能进画布。
+async test "screen replaces control characters in untrusted text" {
+  let screen = Screen::new(12, 1)
+  // ESC [ 2 J 是清屏序列，BEL 是响铃；都应变成可见的 `?`
+  screen.write_text(0, 0, "a\u{1b}[2J\u{7}b")
+  assert_eq(screen.row_string(0), "a?[2J?b ")
+}

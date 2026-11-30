@@ -124,7 +124,11 @@ pub fn Screen::write_styled(
     if x >= self.cols {
       break
     }
-    let width = display_width(cluster)
+    // 文件名/路径来自镜像，是外部输入。C0/C1 控制符（尤其 ESC 0x1B）
+    // 若原样下发终端，可注入 CSI/OSC：清屏、伪造界面、写剪贴板、退出
+    // alternate screen。写进画布前一律换成可见的 `?`，与宽度计算同源。
+    let safe = sanitize_cluster(cluster)
+    let width = display_width(safe)
     if width == 0 {
       continue
     }
@@ -132,13 +136,33 @@ pub fn Screen::write_styled(
       self.set_styled(x, row, " ", style)
       break
     }
-    self.set_styled(x, row, cluster, style)
+    self.set_styled(x, row, safe, style)
     if width == 2 {
       // 宽字符的后半格标记为已占位，但不重复写内容
       self.set_styled(x + 1, row, "", style)
     }
     x += width
   }
+}
+
+///|
+/// 把会操纵终端的控制字符换成可见占位符。
+///
+/// C0（除 TAB 换成空格）与 C1 全部替换；TAB 保留宽度 1 的空白，
+/// 不让制表符把后续列的对齐算错。其余字符原样返回。
+fn sanitize_cluster(cluster : StringView) -> StringView {
+  let mut safe = ""
+  for ch in cluster {
+    let code = ch.to_int()
+    if code == 0x09 {
+      safe = safe + " "
+    } else if code < 0x20 || (code >= 0x7f && code <= 0x9f) {
+      safe = safe + "?"
+    } else {
+      safe = safe + ch.to_string()
+    }
+  }
+  safe[:]
 }
 
 ///|
