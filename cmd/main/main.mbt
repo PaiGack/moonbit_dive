@@ -729,10 +729,13 @@ async fn save_only(options : Options) -> Unit raise CommandError {
   }
   // `--save` 是唯一一处 `-o` 真的指「镜像写到哪儿」的地方。`registry_options`
   // 出于 #133 已经不再抄 `-o`（那条路 `-o` 只影响报告），这里显式补回来
-  let request = {
-    ..registry_options(options),
-    output: options.output.unwrap_or(""),
+  let target = options.output.unwrap_or("")
+  if @fs.path_exists(target) {
+    raise CommandError::Registry(
+      "output \{target} already exists: choose a different -o path (this would overwrite it)",
+    )
   }
+  let request = { ..registry_options(options), output: target, }
   let (result, directory, parent) = save_remote(request)
   report_saved(result)
   after_save(directory, parent)
