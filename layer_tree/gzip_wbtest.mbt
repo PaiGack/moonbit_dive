@@ -551,3 +551,20 @@ fn boundary_backref_stream(pad : Int32) -> Bytes {
   bits.write_end()
   bits.finish()
 }
+
+///|
+/// 安全回归：解压输出总量有硬上限，不能让小输入撑爆内存。
+async test "InflateWindow rejects output beyond the decompressed size limit" {
+  // 只测账本，不真造 1 GiB 输出：把 produced 顶到上限附近，
+  // check_limit 必须抛 Gzip，调用方据此停下来。
+  let sink = BytesSink::new()
+  let window = InflateWindow::new(sink)
+  window.produced = gzip_max_output
+  let result = try {
+    window.check_limit()
+    false
+  } catch {
+    DecompressError::Gzip(_) => true
+  }
+  assert_true(result)
+}

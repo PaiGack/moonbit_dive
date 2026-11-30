@@ -284,12 +284,31 @@ let inflate_window_size : Int32 = 32768
 let inflate_batch_size : Int32 = 262144
 
 ///|
+/// 单层解压输出上限，与 zstd 的 `zstd_max_output` 对齐。
+///
+/// 没有它时，一个几十 KB 的全零 DEFLATE 流能展开到数 GB，`BytesSink`
+/// 会一路攒到 OOM。这里按「已产出 + 缓冲里未下发」的总量卡住。
+pub let gzip_max_output : Int64 = 1024L * 1024L * 1024L
+
+///|
 fn InflateWindow::new(sink : &@io.Writer) -> InflateWindow {
   {
     buffer: FixedArray::make(inflate_window_size + inflate_batch_size, b'\x00'),
     length: 0,
     produced: 0L,
     sink,
+  }
+}
+
+///|
+/// 已产出的总量（含缓冲里还没下发的）超过上限就报错。
+/// 只在 `drain` / `flush` 这两个按批走下的入口调用，
+/// 热路径 `put_byte` 不做逐字节检查——issue #113 的教训。
+fn InflateWindow::check_limit(
+  self : InflateWindow,
+) -> Unit raise DecompressError {
+  if self.produced + self.length.to_int64() > gzip_max_output {
+    raise Gzip("decompressed output exceeds the \{gzip_max_output} byte limit")
   }
 }
 
@@ -308,6 +327,7 @@ async fn InflateWindow::drain(
   self.buffer.blit_from_bytesview(0, bytes[inflate_batch_size:])
   self.length = self.length - inflate_batch_size
   self.produced = self.produced + inflate_batch_size.to_int64()
+  self.check_limit()
 }
 
 ///|
@@ -322,6 +342,7 @@ async fn InflateWindow::flush(
     self.produced = self.produced + self.length.to_int64()
     self.length = 0
   }
+  self.check_limit()
 }
 
 ///|
