@@ -283,12 +283,16 @@ pub fn PathFilter::covers(self : PathFilter, path : String) -> Bool {
 ///|
 /// 路径在模式之外还多出段数：说明它是子孙，非递归时不算。
 fn path_matches_deeper(pattern : PathPattern, path : String) -> Bool {
-  let parts = []
-  for segment in path.split("/") {
-    let text = segment.to_owned()
-    if !text.is_empty() {
-      parts.push(text)
-    }
+  // 不能用段数判断：`**` 与尾部 `/` 的写法会让命中路径的段数少于模式段数，
+  // 或者比模式更深但仍属于同一子树。逐段退回父路径，看父路径是否仍被模式命中。
+  let trimmed = if path.has_suffix("/") {
+    path[:path.length() - 1]
+  } else {
+    path
   }
-  parts.length() > pattern.segments.length()
+  match trimmed.rev_find("/") {
+    None => false
+    Some(index) if index == 0 => false
+    Some(index) => pattern.matches(trimmed[:index])
+  }
 }
