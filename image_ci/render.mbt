@@ -134,7 +134,7 @@ pub fn CheckResult::to_annotations(self : CheckResult) -> String {
       "\{result.id}: \{result.rule.to_string()} — \{result.reason} (observed \{result.observed}, expected \{result.expected})"
     }
     builder.write_string(
-      "::\{level} file=\{annotation_file},title=\{escape_annotation(result.id)}::\{escape_annotation(message)}\n",
+      "::\{level} file=\{annotation_file},title=\{escape_property(result.id)}::\{escape_annotation(message)}\n",
     )
   }
   if self.all_passed() {
@@ -158,6 +158,25 @@ fn escape_annotation(text : String) -> String {
       '%' => builder.write_string("%25")
       '\n' => builder.write_string("%0A")
       '\r' => builder.write_string("%0D")
+      _ => builder.write_char(char)
+    }
+  }
+  builder.to_string()
+}
+
+///|
+/// `title=` 等属性值比消息多一层约束：`:` 与 `,` 是 workflow 命令的
+/// 分隔符，必须转义。否则 rules.json 里的规则 id 可以拼出一条新的
+/// `::error file=...::` 注解，伪造 CI 报错。
+fn escape_property(text : String) -> String {
+  let builder = StringBuilder()
+  for char in text {
+    match char {
+      '%' => builder.write_string("%25")
+      '\n' => builder.write_string("%0A")
+      '\r' => builder.write_string("%0D")
+      ':' => builder.write_string("%3A")
+      ',' => builder.write_string("%2C")
       _ => builder.write_char(char)
     }
   }
